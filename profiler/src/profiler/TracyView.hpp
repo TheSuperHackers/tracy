@@ -18,7 +18,7 @@
 #include "TracyBuzzAnim.hpp"
 #include "TracyConfig.hpp"
 #include "TracyDecayValue.hpp"
-#include "TracyManualData.hpp"
+#include "TracyManualWindow.hpp"
 #include "TracyMarkdown.hpp"
 #include "TracySourceContents.hpp"
 #include "TracyTimelineController.hpp"
@@ -157,6 +157,7 @@ public:
 
     bool Draw();
     bool WasActive() const;
+    void RequestRefresh() { m_wasActive.store( true, std::memory_order_release ); }
     void DpiScaleChanged();
 
     void NotifyRootWindowSize( float w, float h ) { m_rootWidth = w; m_rootHeight = h; }
@@ -167,9 +168,6 @@ public:
     void ViewSymbol( const char* fileName, int line, uint64_t baseAddr, uint64_t symAddr );
     bool ViewDispatch( const char* fileName, int line, uint64_t symAddr );
 
-    const TracyManualData::ManualChunk* GetManualChunk( const char* anchor ) const;
-    bool ViewManualChunk( const char* anchor );
-
     bool ReconnectRequested() const { return m_reconnectRequested; }
     std::string GetAddress() const { return m_worker.GetAddr(); }
     uint16_t GetPort() const { return m_worker.GetPort(); }
@@ -177,7 +175,13 @@ public:
     const char* SourceSubstitution( const char* srcFile ) const;
     bool ValidateSourceAge() const { return m_validateSourceAge; }
 
-    void ShowSampleParents( uint64_t symAddr, bool withInlines ) { m_sampleParents.symAddr = symAddr; m_sampleParents.sel = 0; m_sampleParents.withInlines = withInlines; }
+    void ShowSampleParents( uint64_t symAddr, bool withInlines )
+    {
+        m_sampleParents.symAddr = symAddr;
+        m_sampleParents.sel = 0;
+        m_sampleParents.withInlines = withInlines;
+        if( s_config.achievements ) Achieve( "entryStacks" );
+    }
 
     ViewData& GetViewData() { return m_vd; }
     const ViewData& GetViewData() const { return m_vd; }
@@ -186,6 +190,7 @@ public:
     int GetNextGpuIdx() { return m_gpuIdx++; }
 
     const MessageData* GetMessageHighlight() const { return m_msgHighlight; }
+    const MessageData* GetMessageSelected() const { return m_showMessages ? m_msgSelected : nullptr; }
     uint32_t GetLockInfoWindow() const { return m_lockInfoWindow; }
 
     const std::string& GetFilename() const { return m_filename; }
@@ -213,6 +218,7 @@ public:
     void DrawThread( const TimelineContext& ctx, const ThreadData& thread, const std::vector<TimelineDraw>& draw, const std::vector<ContextSwitchDraw>& ctxDraw, const std::vector<SamplesDraw>& samplesDraw, const std::vector<std::unique_ptr<LockDraw>>& lockDraw, int& offset, int depth, bool hasCtxSwitches, bool hasSamples );
     void DrawThreadMessagesList( const TimelineContext& ctx, const std::vector<MessagesDraw>& drawList, int offset, uint64_t tid );
     void DrawThreadOverlays( const ThreadData& thread, const ImVec2& ul, const ImVec2& dr );
+    void Achieve( const char* id );
 
     static constexpr uint64_t AnyThread = ~0ull;
     static constexpr uint32_t AnyLock = ~0u;
@@ -311,7 +317,6 @@ private:
     void InitTextEditor();
     void SetupConfig();
     void SetupRanges();
-    void Achieve( const char* id );
     void SaveUserData();
     void SetZoomPreset( int idx );
     void ZoomUserScale( int dir );
@@ -327,7 +332,7 @@ private:
     void DrawTimeline();
     void DrawSampleList( const TimelineContext& ctx, const std::vector<SamplesDraw>& drawList, const Vector<SampleData>& vec, int offset, uint64_t tid );
     void DrawZoneList( const TimelineContext& ctx, const std::vector<TimelineDraw>& drawList, int offset, uint64_t tid, int maxDepth, double margin );
-    void DrawThreadCropper( const int depth, const uint64_t tid, const float xPos, const float yPos, const float ostep, const float cropperWidth, const bool hasCtxSwitches );
+    void DrawThreadCropper( const int depth, const uint64_t tid, const float xPos, const float yPos, const float ostep, const float cropperWidth, const bool hasCtxSwitches, const bool hover );
     void DrawContextSwitchList( const TimelineContext& ctx, const std::vector<ContextSwitchDraw>& drawList, const Vector<ContextSwitchData>& ctxSwitch, int offset, int endOffset, bool isFiber, uint64_t tid );
     int DispatchGpuZoneLevel( const Vector<short_ptr<GpuEvent>>& vec, bool hover, double pxns, int64_t nspx, const ImVec2& wpos, int offset, int depth, uint64_t thread, float yMin, float yMax, int64_t begin, int drift );
     template<typename Adapter, typename V>
@@ -366,7 +371,6 @@ private:
     void DrawRangeEntry( Range& range, const char* label, const char* tooltip, uint32_t color, int id );
     bool ShouldDrawRange( const RangeId& id ) const;
     void DrawWaitStacks();
-    void DrawManual();
     void DrawFrameStatistics();
     void DrawFlameGraph();
     void DrawFlameGraphHeader( int64_t vStart, int64_t vEnd );
@@ -581,6 +585,7 @@ private:
     DecayValue<const MessageData*> m_msgHighlight = nullptr;
     DecayValue<uint32_t> m_lockHoverHighlight = InvalidId;
     DecayValue<const MessageData*> m_msgToFocus = nullptr;
+    const MessageData* m_msgSelected = nullptr;
     const GpuEvent* m_gpuInfoWindow = nullptr;
     const GpuEvent* m_gpuHighlight = nullptr;
     uint64_t m_gpuInfoWindowThread;
@@ -638,6 +643,7 @@ private:
     ImGuiTextFilter m_statisticsFilter;
     ImGuiTextFilter m_statisticsImageFilter;
     ImGuiTextFilter m_userTextFilter;
+    ImGuiTextFilter m_plotFilter;
     unordered_flat_set<Worker::ZoneThreadData*> m_filteredZones;
 
     Region m_highlight;
@@ -657,8 +663,6 @@ private:
     bool m_showAnnotationList = false;
     bool m_showWaitStacks = false;
     bool m_showFlameGraph = false;
-    bool m_showManual = false;
-    bool m_manualPositionReset = false;
     bool m_showFrameStatistics = false;
 
     AccumulationMode m_statAccumulationMode = AccumulationMode::SelfOnly;
@@ -745,6 +749,7 @@ private:
 
     std::atomic<SaveThreadState> m_saveThreadState { SaveThreadState::Inert };
     std::thread m_saveThread;
+    std::string m_saveError;
     std::atomic<size_t> m_srcFileBytes { 0 };
     std::atomic<size_t> m_dstFileBytes { 0 };
 
@@ -927,6 +932,7 @@ private:
         bool show = false;
         bool ignoreCase = false;
         bool link = true;
+        bool gpuZones = false;
         std::unique_ptr<Worker> second;
         std::unique_ptr<UserData> userData;
         std::thread loadThread;
@@ -1083,8 +1089,6 @@ private:
     double m_horizontalScrollMultiplier = 1.0;
     double m_verticalScrollMultiplier = 1.0;
 
-    std::shared_ptr<TracyManualData> m_manualData;
-    size_t m_activeManualChunk = 0;
     Markdown m_markdown;
 
     TaskDispatch m_td;

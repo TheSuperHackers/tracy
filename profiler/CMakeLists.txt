@@ -91,6 +91,7 @@ set(SERVER_FILES
     TracyFilesystem.cpp
     TracyImGui.cpp
     TracyManualData.cpp
+    TracyManualWindow.cpp
     TracyMarkdown.cpp
     TracyMicroArchitecture.cpp
     TracyMouse.cpp
@@ -124,7 +125,6 @@ set(SERVER_FILES
     TracyView_FrameTree.cpp
     TracyView_GpuTimeline.cpp
     TracyView_Locks.cpp
-    TracyView_Manual.cpp
     TracyView_Memory.cpp
     TracyView_Messages.cpp
     TracyView_Navigation.cpp
@@ -148,8 +148,8 @@ if(NOT EMSCRIPTEN)
     list(APPEND SERVER_FILES
         TracyLlm.cpp
         TracyLlmApi.cpp
+        TracyLlmBm25.cpp
         TracyLlmChat.cpp
-        TracyLlmEmbeddings.cpp
         TracyLlmTools.cpp
     )
 endif()
@@ -157,9 +157,9 @@ endif()
 list(TRANSFORM SERVER_FILES PREPEND "src/profiler/")
 
 set(PROFILER_FILES
-    src/ConnectionHistory.cpp
     src/Filters.cpp
     src/Fonts.cpp
+    src/History.cpp
     src/HttpRequest.cpp
     src/ImGuiContext.cpp
     src/ini.c
@@ -186,6 +186,7 @@ Embed(PROFILER_FILES FontBold src/font/Roboto-Bold.ttf)
 Embed(PROFILER_FILES FontItalic src/font/Roboto-Italic.ttf)
 Embed(PROFILER_FILES FontBoldItalic src/font/Roboto-BoldItalic.ttf)
 Embed(PROFILER_FILES FontEmoji src/font/NotoEmoji-Regular.ttf)
+Embed(PROFILER_FILES FontCjk src/font/SourceHanSans-Normal.ttc)
 set(MANUAL_MD ${CMAKE_CURRENT_BINARY_DIR}/manual/tracy.md)
 add_custom_command(
     OUTPUT ${MANUAL_MD}
@@ -205,17 +206,52 @@ add_custom_command(
 Embed(PROFILER_FILES Manual manual/tracy.md TEXT BUILD)
 
 Embed(PROFILER_FILES Text100Million src/achievements/100Million.md TEXT)
+Embed(PROFILER_FILES TextAddFrameSets src/achievements/AddFrameSets.md TEXT)
+Embed(PROFILER_FILES TextAllocStacks src/achievements/AllocStacks.md TEXT)
+Embed(PROFILER_FILES TextAnnotateZones src/achievements/AnnotateZones.md TEXT)
+Embed(PROFILER_FILES TextAnnotations src/achievements/Annotations.md TEXT)
+Embed(PROFILER_FILES TextAppInfo src/achievements/AppInfo.md TEXT)
+Embed(PROFILER_FILES TextAskAssist src/achievements/AskAssist.md TEXT)
 Embed(PROFILER_FILES TextConnectToClient src/achievements/ConnectToClient.md TEXT)
+Embed(PROFILER_FILES TextContention src/achievements/Contention.md TEXT)
+Embed(PROFILER_FILES TextContextSwitches src/achievements/ContextSwitches.md TEXT)
+Embed(PROFILER_FILES TextCpuData src/achievements/CpuData.md TEXT)
+Embed(PROFILER_FILES TextEntryStacks src/achievements/EntryStacks.md TEXT)
 Embed(PROFILER_FILES TextFindZone src/achievements/FindZone.md TEXT)
 Embed(PROFILER_FILES TextFrameImages src/achievements/FrameImages.md TEXT)
+Embed(PROFILER_FILES TextFrameStatistics src/achievements/FrameStatistics.md TEXT)
+Embed(PROFILER_FILES TextGhostZones src/achievements/GhostZones.md TEXT)
 Embed(PROFILER_FILES TextGlobalSettings src/achievements/GlobalSettings.md TEXT)
+Embed(PROFILER_FILES TextGpu src/achievements/Gpu.md TEXT)
+Embed(PROFILER_FILES TextGpuStats src/achievements/GpuStats.md TEXT)
+Embed(PROFILER_FILES TextHwCounters src/achievements/HwCounters.md TEXT)
+Embed(PROFILER_FILES TextInspectZone src/achievements/InspectZone.md TEXT)
 Embed(PROFILER_FILES TextInstrumentationIntro src/achievements/InstrumentationIntro.md TEXT)
 Embed(PROFILER_FILES TextInstrumentationStatistics src/achievements/InstrumentationStatistics.md TEXT)
 Embed(PROFILER_FILES TextInstrumentFrames src/achievements/InstrumentFrames.md TEXT)
 Embed(PROFILER_FILES TextIntro src/achievements/Intro.md TEXT)
+Embed(PROFILER_FILES TextLeaks src/achievements/Leaks.md TEXT)
 Embed(PROFILER_FILES TextLoadTrace src/achievements/LoadTrace.md TEXT)
+Embed(PROFILER_FILES TextLocks src/achievements/Locks.md TEXT)
+Embed(PROFILER_FILES TextLogMessages src/achievements/LogMessages.md TEXT)
+Embed(PROFILER_FILES TextManual src/achievements/Manual.md TEXT)
+Embed(PROFILER_FILES TextMemory src/achievements/Memory.md TEXT)
+Embed(PROFILER_FILES TextMemoryPools src/achievements/MemoryPools.md TEXT)
+Embed(PROFILER_FILES TextNameThreads src/achievements/NameThreads.md TEXT)
+Embed(PROFILER_FILES TextNavigate src/achievements/Navigate.md TEXT)
+Embed(PROFILER_FILES TextLightFlame src/achievements/LightFlame.md TEXT)
+Embed(PROFILER_FILES TextPlots src/achievements/Plots.md TEXT)
+Embed(PROFILER_FILES TextReadSource src/achievements/ReadSource.md TEXT)
+Embed(PROFILER_FILES TextReadAssembly src/achievements/ReadAssembly.md TEXT)
+Embed(PROFILER_FILES TextCompareTraces src/achievements/CompareTraces.md TEXT)
 Embed(PROFILER_FILES TextSamplingIntro src/achievements/SamplingIntro.md TEXT)
+Embed(PROFILER_FILES TextSamplingStats src/achievements/SamplingStats.md TEXT)
 Embed(PROFILER_FILES TextSaveTrace src/achievements/SaveTrace.md TEXT)
+Embed(PROFILER_FILES TextSurviveCrash src/achievements/SurviveCrash.md TEXT)
+Embed(PROFILER_FILES TextTimeRanges src/achievements/TimeRanges.md TEXT)
+Embed(PROFILER_FILES TextWaitStacks src/achievements/WaitStacks.md TEXT)
+Embed(PROFILER_FILES TextZoneCallstacks src/achievements/ZoneCallstacks.md TEXT)
+Embed(PROFILER_FILES TextSections src/achievements/Sections.md TEXT)
 
 set(INCLUDES "${CMAKE_CURRENT_BINARY_DIR}")
 set(LIBS "")
@@ -340,7 +376,6 @@ if(NOT EMSCRIPTEN)
         base64
         tidy-static
         TracyPugixml
-        usearch
     )
 endif()
 

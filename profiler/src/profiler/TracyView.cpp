@@ -16,7 +16,6 @@
 #include "TracyFileRead.hpp"
 #include "TracyFilesystem.hpp"
 #include "TracyImGui.hpp"
-#include "TracyManualData.hpp"
 #include "TracyPrint.hpp"
 #include "TracySafeFileWrite.hpp"
 #include "TracySourceView.hpp"
@@ -54,13 +53,12 @@ View::View( void(*cbMainThread)(const std::function<void()>&, bool), const char*
     , m_achievements( s_config.achievements )
     , m_horizontalScrollMultiplier( s_config.horizontalScrollMultiplier )
     , m_verticalScrollMultiplier( s_config.verticalScrollMultiplier )
-    , m_manualData( std::make_shared<TracyManualData>() )
-    , m_markdown( this, &m_worker )
+    , m_markdown( this, &m_worker, &GetManualWindow() )
 #ifdef __EMSCRIPTEN__
     , m_td( 2, "ViewMt" )
 #else
     , m_td( std::thread::hardware_concurrency(), "ViewMt" )
-    , m_llm( m_worker, *this, *m_manualData )
+    , m_llm( m_worker, *this )
 #endif
 {
     InitTextEditor();
@@ -86,13 +84,12 @@ View::View( void(*cbMainThread)(const std::function<void()>&, bool), FileRead& f
     , m_achievements( s_config.achievements )
     , m_horizontalScrollMultiplier( s_config.horizontalScrollMultiplier )
     , m_verticalScrollMultiplier( s_config.verticalScrollMultiplier )
-    , m_manualData( std::make_shared<TracyManualData>() )
-    , m_markdown( this, &m_worker )
+    , m_markdown( this, &m_worker, &GetManualWindow() )
 #ifdef __EMSCRIPTEN__
     , m_td( 2, "ViewMt" )
 #else
     , m_td( std::thread::hardware_concurrency(), "ViewMt" )
-    , m_llm( m_worker, *this, *m_manualData )
+    , m_llm( m_worker, *this )
 #endif
 {
     m_notificationTime = 4;
@@ -766,6 +763,7 @@ bool View::DrawImpl()
         if( m_worker.GetZoneCount() > 0 ) Achieve( "instrumentationIntro" );
         if( m_worker.GetZoneCount() > 100 * 1000 * 1000 ) Achieve( "100million" );
         if( m_worker.GetCallstackSampleCount() > 0 ) Achieve( "samplingIntro" );
+        if( s_config.achievements && m_worker.HasContextSwitches() ) Achieve( "contextSwitches" );
         if( m_worker.AreFramesUsed() ) Achieve( "instrumentFrames" );
     }
 
@@ -781,12 +779,20 @@ bool View::DrawImpl()
     {
         m_saveThread.join();
         m_saveThreadState.store( SaveThreadState::Inert, std::memory_order_release );
-        const auto src = m_srcFileBytes.load( std::memory_order_relaxed );
-        const auto dst = m_dstFileBytes.load( std::memory_order_relaxed );
         m_notificationTime = 4;
-        char buf[1024];
-        sprintf( buf, "Trace size %s (%.2f%% ratio)", MemSizeToString( dst ), 100.f * dst / src );
-        m_notificationText = buf;
+        if( !m_saveError.empty() )
+        {
+            m_notificationText = m_saveError;
+            m_saveError.clear();
+        }
+        else
+        {
+            const auto src = m_srcFileBytes.load( std::memory_order_relaxed );
+            const auto dst = m_dstFileBytes.load( std::memory_order_relaxed );
+            char buf[1024];
+            sprintf( buf, "Trace size %s (%.2f%% ratio)", MemSizeToString( dst ), 100.f * dst / src );
+            m_notificationText = buf;
+        }
         m_acb();
     }
 
@@ -862,7 +868,7 @@ bool View::DrawImpl()
         style.WindowRounding = wrPrev;
         style.WindowBorderSize = wbsPrev;
         style.WindowPadding = wpPrev;
-        style.Colors[ImGuiCol_WindowBg] = ImVec4( 0.11f, 0.11f, 0.08f, 1.f );
+        style.Colors[ImGuiCol_WindowBg] = ImVec4( 0.16f, 0.16f, 0.16f, 1.f );
     }
 #else
     char tmp[2048];
@@ -1001,6 +1007,7 @@ bool View::DrawImpl()
         const auto& ctd = m_worker.GetCpuThreadData();
         if( ButtonDisablable( ICON_FA_SLIDERS " CPU data", ctd.empty() ) )
         {
+            if( s_config.achievements ) Achieve( "cpuData" );
             m_showCpuDataWindow = true;
         }
         ToggleButton( ICON_FA_NOTE_STICKY " Annotations", m_showAnnotationList );
@@ -1008,16 +1015,18 @@ bool View::DrawImpl()
         const auto cscnt = m_worker.GetContextSwitchSampleCount();
         if( ButtonDisablable( ICON_FA_HOURGLASS_HALF " Wait stacks", cscnt == 0 ) )
         {
+            if( s_config.achievements ) Achieve( "waitStacks" );
             m_showWaitStacks = true;
         }
         if( ButtonDisablable( ICON_FA_IMAGES " Frame statistics", !m_worker.AreFramesUsed() ) )
         {
+            if( s_config.achievements ) Achieve( "frameStats" );
             m_showFrameStatistics = true;
         }
         ImGui::EndPopup();
     }
     ImGui::SameLine();
-    ToggleButton( ICON_FA_BOOK, m_showManual );
+    ToggleButton( ICON_FA_BOOK, GetManualWindow().Show() );
     if( m_sscb )
     {
         ImGui::SameLine();
@@ -1070,6 +1079,7 @@ bool View::DrawImpl()
                 if( ImGui::Selectable( GetFrameSetName( *fd ), isSelected ) )
                 {
                     m_frames = fd;
+                    if( s_config.achievements && fd->name != 0 ) Achieve( "addFrameSets" );
                 }
                 if( isSelected )
                 {
@@ -1200,7 +1210,7 @@ bool View::DrawImpl()
 
         style.WindowPadding = wpPrev;
 #ifndef TRACY_NO_ROOT_WINDOW
-        style.Colors[ImGuiCol_WindowBg] = ImVec4( 0.11f, 0.11f, 0.08f, 1.f );
+        style.Colors[ImGuiCol_WindowBg] = ImVec4( 0.16f, 0.16f, 0.16f, 1.f );
 #endif
     }
 
@@ -1234,10 +1244,14 @@ bool View::DrawImpl()
     if( m_sampleParents.symAddr != 0 ) DrawSampleParents();
     if( m_showRanges ) DrawRanges();
     if( m_showWaitStacks ) DrawWaitStacks();
-    if( m_showManual ) DrawManual();
+    if( GetManualWindow().Show() ) GetManualWindow().Draw( m_markdown );
     if( m_showFrameStatistics ) DrawFrameStatistics();
 #ifndef __EMSCRIPTEN__
-    if( m_llm.m_show ) m_llm.Draw( m_llmConstraint );
+    if( m_llm.m_show )
+    {
+        if( s_config.achievements ) Achieve( "askAssist" );
+        m_llm.Draw( m_llmConstraint );
+    }
 #endif
 
     if( m_setRangePopup.active )
@@ -1255,6 +1269,7 @@ bool View::DrawImpl()
         {
             if( ImGui::Selectable( r.name ) )
             {
+                if( s_config.achievements ) Achieve( "timeRanges" );
                 r.range->active = true;
                 r.range->min = s;
                 r.range->max = e;
@@ -1323,6 +1338,7 @@ bool View::DrawImpl()
         if( crash.thread != 0 )
         {
             m_reactToCrash = false;
+            if( s_config.achievements ) Achieve( "surviveCrash" );
             ImGui::OpenPopup( "Application crashed!" );
         }
     }
@@ -1423,6 +1439,7 @@ void View::DrawFrameImage( FrameImageCache& cache, const FrameImage& fi, float s
 
 void View::DrawTextEditor()
 {
+    if( s_config.achievements ) Achieve( "readSource" );
     const auto scale = GetScale();
     ImGui::SetNextWindowSize( ImVec2( 1800 * scale, 800 * scale ), ImGuiCond_FirstUseEver );
     m_sourceViewConstraint.Constrain();
@@ -1519,14 +1536,20 @@ bool View::Save( const char* fn, FileCompression comp, int zlevel, bool buildDic
     m_userData.StateShouldBePreserved();
     m_userData.SetFilePath( fn );
     m_saveThreadState.store( SaveThreadState::Saving, std::memory_order_relaxed );
-    m_saveThread = std::thread( [this, f{std::move( f )}, buildDict] {
+    std::string filename( fn );
+    m_saveThread = std::thread( [this, f{std::move( f )}, buildDict, filename{ std::move( filename ) } ] {
         Worker::MainThreadDataLockGuard lock = m_worker.ObtainLockForMainThread();
         m_worker.Write( f->File(), buildDict );
         f->File().Finish();
         const auto stats = f->GetCompressionStatistics();
         m_srcFileBytes.store( stats.first, std::memory_order_relaxed );
         m_dstFileBytes.store( stats.second, std::memory_order_relaxed );
-        f->Commit();
+        if( !f->Commit() )
+        {
+            char buf[1024];
+            snprintf( buf, sizeof( buf ), "Could not rename %s.tmp to %s. The trace was saved as %s.tmp.", filename.c_str(), filename.c_str(), filename.c_str() );
+            m_saveError = buf;
+        }
         m_saveThreadState.store( SaveThreadState::NeedsJoin, std::memory_order_release );
     } );
 

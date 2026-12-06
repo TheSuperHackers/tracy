@@ -108,7 +108,7 @@ Hello and welcome to the Tracy Profiler user manual! Here you will find all the 
 \item Chapter~\ref{capturing}, \emph{\nameref{capturing}}, goes into more detail on how the profiling information can be captured and stored on disk.
 \item Chapter~\ref{analyzingdata}, \emph{\nameref{analyzingdata}}, guides you through the graphical user interface of the profiler.
 \item Chapter~\ref{tracyassist}, \emph{\nameref{tracyassist}}, describes how to use the built-in AI assistant.
-\item Chapter~\ref{csvexport}, \emph{\nameref{csvexport}}, explains how to export some zone timing statistics into a CSV format.
+\item Chapter~\ref{csvexport}, \emph{\nameref{csvexport}}, explains how to export zone and frame timing statistics into a CSV format.
 \item Chapter~\ref{importingdata}, \emph{\nameref{importingdata}}, documents how to import data from other profilers.
 \item Chapter~\ref{configurationfiles}, \emph{\nameref{configurationfiles}}, gives information on the profiler settings.
 \end{itemize}
@@ -819,7 +819,7 @@ To enable network communication, Tracy needs to open a listening port. Make sure
 When using Tracy Profiler, keep in mind the following requirements:
 
 \begin{itemize}
-\item The application may use each lock in no more than 64 unique threads.
+\item The application may use each lock in no more than 65535 unique threads.
 \item There can be no more than 65534 unique source locations\footnote{A source location is a place in the code, which is identified by source file name and line number, for example, when you markup a zone.}. This number is further split in half between native code source locations and dynamic source locations (for example, when Lua instrumentation is used).
 \item If there are recursive zones at any point in a zone stack, each unique zone source location should not appear more than 255 times.
 \item Profiling session cannot be longer than 1.6 days ($2^{47}$ \si{\nano\second}). This also includes on-demand sessions.
@@ -1590,6 +1590,7 @@ To set a category for the section, start the section with the \texttt{TracySecti
 You can describe each of the categories you want to use with the \texttt{TracySectionSetup(category, fmt, ...)} macro. Section categories with no name set will automatically be assigned a name based on the identifier (e.g., \emph{Category 0}).
 
 \subsection{Marking locks}
+\label{markinglocks}
 
 Modern programs must use multi-threading to achieve the full performance capability of the CPU. However, correct execution requires claiming exclusive access to data shared between threads. When many threads want to simultaneously enter the same critical section, the application's multi-threaded performance advantage nullifies. To help solve this problem, Tracy can collect and display lock interactions in threads.
 
@@ -1623,14 +1624,6 @@ couleur=black!5,
 logo=\bclampe
 ]{Condition variables}
 The standard \texttt{std::condition\_variable} is only able to accept \texttt{std::mutex} locks. To be able to use Tracy lock wrapper, use \texttt{std::condition\_variable\_any} instead.
-\end{bclogo}
-
-\begin{bclogo}[
-noborder=true,
-couleur=black!5,
-logo=\bcattention
-]{Caveats}
-Due to the limits of internal bookkeeping in the profiler, you may use each lock in no more than 64 unique threads. If you have many short-lived temporary threads, consider using a thread pool to limit the number of created threads.
 \end{bclogo}
 
 \subsubsection{Custom locks}
@@ -1815,6 +1808,7 @@ If you experience crippling problems while profiling the GPU, you might get bett
 \end{bclogo}
 
 \subsubsection{OpenGL}
+\label{gpuopengl}
 
 You will need to include the \texttt{public/tracy/TracyOpenGL.hpp} header file and declare each of your rendering contexts using the \texttt{TracyGpuContext} macro (typically, you will only have one context). Tracy expects no more than one context per thread and no context migration. To set a custom name for the context, use the \texttt{TracyGpuContextName(name, size)} macro.
 
@@ -1841,6 +1835,7 @@ By default, the OpenGL context is uncalibrated: the CPU and GPU clocks are align
 This is opt-in because OpenGL exposes no atomic CPU+GPU timestamp query (unlike Vulkan's \texttt{VK\_EXT\_calibrated\_timestamps} or Direct3D~12, whose contexts are always calibrated). Recalibration therefore reads the GPU clock with \texttt{glGetInteger64v(GL\_TIMESTAMP)}, which forces a CPU/GPU synchronization (a pipeline stall) each time it runs. Enable it only when the improved long-capture alignment is worth the periodic stall.
 
 \subsubsection{Vulkan}
+\label{gpuvulkan}
 
 Similarly, for Vulkan support you should include the \texttt{public/tracy/TracyVulkan.hpp} header file. Tracing Vulkan devices and queues is a bit more involved, and the Vulkan initialization macro \texttt{TracyVkContext(physdev, device, queue, cmdbuf)} returns an instance of \texttt{TracyVkCtx} object, which tracks an associated Vulkan queue. Cleanup is performed using the \texttt{TracyVkDestroy(ctx)} macro. You may create multiple Vulkan contexts. To set a custom name for the context, use the \texttt{TracyVkContextName(ctx, name, size)} macro.
 
@@ -1869,6 +1864,7 @@ Some applications dynamically link the Vulkan loader, and manage a local symbol 
 When \texttt{TRACY\_VK\_USE\_SYMBOL\_TABLE} is defined the signature of \texttt{TracyVkContext}, \texttt{TracyVkContextCalibrated}, and \texttt{TracyVkContextHostCalibrated} are adjusted to take in the \texttt{VkInstance}, \texttt{PFN\_vkGetInstanceProcAddr}, and \texttt{PFN\_vkGetDeviceProcAddr} to enable constructing a local symbol table to be used to call through the Vulkan API when tracing.
 
 \subsubsection{Direct3D 11}
+\label{gpudirect3d11}
 
 To enable Direct3D 11 support, include the \texttt{public/tracy/TracyD3D11.hpp} header file, and create a \texttt{TracyD3D11Ctx} object with the \texttt{TracyD3D11Context(device, devicecontext)} macro. The object should later be cleaned up with the \texttt{TracyD3D11Destroy} macro. Tracy does not support D3D11 command lists. To set a custom name for the context, use the \texttt{TracyGpuContextName(name, size)} macro.
 
@@ -1877,6 +1873,7 @@ To mark a GPU zone, use the \texttt{TracyD3D11Zone(name)} macro, where \texttt{n
 You also need to periodically collect the GPU events using the \texttt{TracyD3D11Collect} macro. An excellent place to do it is after the swap chain present function.
 
 \subsubsection{Direct3D 12}
+\label{gpudirect3d12}
 
 To enable Direct3D 12 support, include the \texttt{public/tracy/TracyD3D12.hpp} header file. Tracing Direct3D 12 queues is nearly on par with the Vulkan implementation, where a \texttt{TracyD3D12Ctx} is returned from a call to \texttt{TracyD3D12Context(device, queue)}, which should be later cleaned up with the \texttt{TracyD3D12Destroy(ctx)} macro. Multiple contexts can be created, each with any queue type. To set a custom name for the context, use the \texttt{TracyD3D12ContextName(ctx, name, size)} macro.
 
@@ -1891,6 +1888,7 @@ Note that GPU profiling may be slightly inaccurate due to artifacts from dynamic
 Direct3D 12 contexts are always calibrated.
 
 \subsubsection{Metal}
+\label{gpumetal}
 
 To enable Metal support, include the \texttt{public/tracy/TracyMetal.hmm} header file, and create a \texttt{tracy::MetalCtx} object with the \texttt{TracyMetalContext(device)} macro. The object should later be cleaned up with the \texttt{TracyMetalDestroy(context)} macro. To set a custom name for the context, use the \texttt{TracyMetalContextName(name, namelen)} macro. The header file \texttt{TracyMetal.hmm} is intended to be included by \textbf{Objective-C} code, and Objective-C Automatic Reference Counting (ARC) support is required.
 
@@ -1901,6 +1899,7 @@ You may also use \texttt{TracyMetalZoneC(name, encoderDescriptor, color)} to spe
 You are required to periodically collect the GPU events using the \texttt{TracyMetalCollect(ctx)} macro. Good places for collection are: after synchronous waits, after present drawable calls, and inside the completion handler of command buffers.
 
 \subsubsection{OpenCL}
+\label{gpuopencl}
 
 OpenCL support is achieved by including the \texttt{public/tracy/TracyOpenCL.hpp} header file. Tracing OpenCL requires the creation of a Tracy OpenCL context using the macro \texttt{TracyCLContext(context, device)}, which will return an instance of \texttt{TracyCLCtx} object that must be used when creating zones. The specified \texttt{device} must be part of the \texttt{context}. Cleanup is performed using the \texttt{TracyCLDestroy(ctx)} macro. Although not common, it is possible to create multiple OpenCL contexts for the same application. To set a custom name for the context, use the \texttt{TracyCLContextName(ctx, name, size)} macro.
 
@@ -1911,6 +1910,7 @@ OpenCL zones can be created with the \texttt{TracyCLZone(ctx, name)} where \text
 Similar to Vulkan and OpenGL, you also need to periodically collect the OpenCL events using the \texttt{TracyCLCollect(ctx)} macro. An excellent place to perform this operation is after a \texttt{clFinish} since this will ensure that any previously queued OpenCL commands will have finished by this point.
 
 \subsubsection{CUDA}
+\label{gpucuda}
 
 CUDA support is enabled by including the \texttt{public/tracy/TracyCUDA.hpp} header file. To use it, make sure you have the NVIDIA CUDA Toolkit v12.4 (or later) installed, and that the NVIDIA CUPTI library is available in the toolkit (located at \texttt{CUDA\_INSTALLATION\_PATH/extras/CUPTI}).
 
@@ -1922,9 +1922,12 @@ To begin instrumentation of all CUDA API calls, use the \texttt{TracyCUDAStartPr
 
 Unlike other GPU backends in Tracy, there is no need to call \texttt{TracyCUDACollect(ctx)} periodically, since a background collector thread is enabled by default. This behavior can be disabled by defining \texttt{TRACY\_CUDA\_ENABLE\_COLLECTOR\_THREAD} as \texttt{0} prior to including \texttt{TracyCUDA.hpp}.
 
+Kernel activity is collected as \texttt{CUPTI\_ACTIVITY\_KIND\_CONCURRENT\_KERNEL}. Applications that use CUDA graph conditional nodes (IF/WHILE) may hit a CUPTI fault in this mode. Define \texttt{TRACY\_CUDA\_FORCE\_KERNEL\_SERIAL\_EXECUTION} as \texttt{1} prior to including \texttt{TracyCUDA.hpp} to instead collect \texttt{CUPTI\_ACTIVITY\_KIND\_KERNEL} activity, which avoids the fault at the cost of serializing kernel execution. Note that kernels executing inside conditional graph bodies are then reported without timestamps and are dropped from the trace.
+
 To stop profiling, call the \texttt{TracyCUDAStopProfiling(ctx)} macro.
 
 \subsubsection{WebGPU}
+\label{gpuwebgpu}
 
 WebGPU support is enabled by including the \texttt{public/tracy/TracyWebGPU.hpp} header file. Both major implementations of WebGPU (Dawn and wgpu-native) are supported.
 
@@ -2098,6 +2101,7 @@ On some platforms you can define \texttt{TRACY\_LIBUNWIND\_BACKTRACE} to use lib
 \end{bclogo}
 
 \subsubsection{Debugging symbols}
+\label{debuggingsymbols}
 
 You must compile the profiled application with debugging symbols enabled to have correct call stack information. You can achieve that in the following way:
 
@@ -2367,6 +2371,19 @@ However, the validation comes with a performance cost, which you may not want to
 \paragraph{Transient zones in C API}
 
 There is no explicit support for transient zones (section~\ref{transientzones}) in the C API macros. However, this functionality can be implemented by following instructions outlined in section~\ref{capibindings}.
+
+\subsubsection{Section markup}
+
+To mark sections, as described in section~\ref{markingsections}, use the following macros:
+
+\begin{itemize}
+\item \texttt{TracyCSectionEnter(fmt, ...)}
+\item \texttt{TracyCSectionEnterCategory(category, fmt, ...)}
+\item \texttt{TracyCSectionLeave(id)}
+\item \texttt{TracyCSectionSetup(category, fmt, ...)}
+\end{itemize}
+
+Like their C++ counterparts, \texttt{TracyCSectionEnter} and \texttt{TracyCSectionEnterCategory} return a section identifier, which you must store and pass to the \texttt{TracyCSectionLeave} macro.
 
 \subsubsection{Lock markup}
 
@@ -2776,6 +2793,7 @@ Inside \texttt{eval}, the variable \texttt{ctx} is a \texttt{Worker} instance. A
 \begin{itemize}
 \item \texttt{get\_all\_zone\_stats()} --- Returns a \texttt{dict[str, ZoneStats]} keyed by zone name. Each \texttt{ZoneStats} has \texttt{min}, \texttt{max}, \texttt{total}, \texttt{avg}, \texttt{count}, \texttt{sum\_sq} (all in nanoseconds). Includes nested zones.
 \item \texttt{get\_root\_zone\_stats()} --- Like \texttt{get\_all\_zone\_stats()} but aggregates only top-level zones per thread. Safe to sum across zones.
+\item \texttt{get\_thread\_zone\_stats(thread\_id)} --- Like \texttt{get\_all\_zone\_stats()} but counts only zones recorded on the given thread.
 \item \texttt{get\_zone\_stats(srcloc\_id)} --- Stats for a single source location.
 \item \texttt{get\_zone\_durations(name)} --- List of individual zone durations (ns) for distribution analysis.
 \item \texttt{get\_zone\_source\_location(name)} --- Returns \texttt{\{"name", "function", "file", "line", "color"\}} for the named zone.
@@ -2801,6 +2819,8 @@ Inside \texttt{eval}, the variable \texttt{ctx} is a \texttt{Worker} instance. A
 \item \texttt{get\_threads()} --- List of \texttt{ThreadData} objects with \texttt{id}, \texttt{count}, \texttt{is\_fiber}.
 \item \texttt{get\_messages()} --- List of \texttt{MessageInfo} objects with \texttt{time}, \texttt{text}, \texttt{color}, \texttt{thread}.
 \item \texttt{get\_plots()} --- List of \texttt{PlotSummary} objects with \texttt{name}, \texttt{type}, \texttt{min}, \texttt{max}, \texttt{sum}, \texttt{avg}, \texttt{count}.
+\item \texttt{get\_plot\_samples(name, start\_ns, end\_ns, max\_samples)} --- List of \texttt{(time, value)} pairs for the named plot, decimated to no more than \texttt{max\_samples} entries.
+\item \texttt{get\_plot\_window\_stats(name, start\_ns, end\_ns)} --- \texttt{PlotSummary} for the named plot, computed only over the samples in the time window.
 \item \texttt{get\_memory\_events()} --- List of raw allocation events including pointer, size, alloc/free times, and callstack index.
 \item \texttt{get\_locks()} --- List of \texttt{LockSummary} objects. Use \texttt{get\_lock\_wait\_stats()} for contention analysis.
 \item \texttt{get\_symbol\_stats()} --- Callstack-sample hit counts per symbol. Sort by \texttt{excl} to find hot functions.
@@ -3418,7 +3438,7 @@ logo=\bcattention
 \subsection{Interactive profiling}
 \label{interactiveprofiling}
 
-If you want to look at the profile data in real-time (or load a saved trace file), you can use the data analysis utility \texttt{tracy-profiler} contained in the \texttt{profiler} directory. After starting the application, you will be greeted with a welcome dialog (figure~\ref{welcomedialog}), presenting a bunch of useful links (\faBook{}~\emph{User manual}, \faEarthAmericas{}~\emph{Web}, \faComments~\emph{Join chat} and \faHeart{}~\emph{Sponsor}). The \faEarthAmericas{}~\emph{Web} button opens a drop-down list with links to the profiler's \emph{\faHouseChimney{}~Home page} and a bunch of \emph{\faVideo{}~Feature videos}.
+If you want to look at the profile data in real-time (or load a saved trace file), you can use the data analysis utility \texttt{tracy-profiler} contained in the \texttt{profiler} directory. After starting the application, you will be greeted with a welcome dialog (figure~\ref{welcomedialog}), presenting a bunch of useful links (\faBook{}~\emph{User manual}, \faEarthAmericas{}~\emph{Web}, \faComments~\emph{Join chat} and \faHeart{}~\emph{Sponsor}). The \faBook{}~\emph{User manual} button opens the user manual, displayed directly in the profiler. The \faEarthAmericas{}~\emph{Web} button opens a drop-down list with links to the profiler's \emph{\faHouseChimney{}~Home page} and a bunch of \emph{\faVideo{}~Feature videos}.
 
 The \emph{\faWrench{}~Wrench} button opens the about dialog, which also contains a number of global settings you may want to tweak (section~\ref{aboutwindow}).
 
@@ -3472,12 +3492,17 @@ You can also adjust some settings that affect global profiler behavior in this w
 \item \emph{Zone name shortening} -- Sets the default zone name shortening behavior used in new traces. See section~\ref{options} for more information.
 \item \emph{Scroll multipliers} -- Allows you to fine-tune the sensitivity of the horizontal and vertical scroll in the timeline. The default values ($1.0$) are an attempt at the best possible settings, but differences in hardware manufacturers, platform implementations, and user expectations may require adjustments.
 \item \emph{Memory limit} -- When enabled, profiler will stop recording data when memory usage exceeds the specified percentage of the total system memory. This mechanism does not measure the current system memory usage or limits. The upper value is not capped, as you may use swap. See section~\ref{memoryusage} for more information.
-\item \emph{Enable achievements} -- Enables achievements system, accessed through the~\faStar{}~icon in the bottom right corner of the profiler window. It is essentially a gamified tutorial system designed to teach new users how to use the profiler.
+\item \emph{Enable achievements} -- Enables achievements system, accessed through the~\faStar{}~icon in the bottom right corner of the profiler window. It is essentially a gamified tutorial system designed to teach new users how to use the profiler. See section~\ref{achievements} for more information.
 \item \emph{Save UI scale} -- Determines whether the UI scale set by the user should be saved between sessions. This setting is not related to DPI scaling.
 \item \emph{Enable Tracy Assist} -- Controls whether the automated assistant features (based on large language models) are available through the Profiler UI. See section~\ref{tracyassist} for more details.
 \end{itemize}
 
+\subsubsection{Achievements}
+\label{achievements}
 
+The Achievements system is a gamified tutorial that guides new users through the profiler's main features. When enabled through the \emph{Enable achievements} option (section~\ref{aboutwindow}), a \faStar{} button appears in the bottom right corner of the profiler window.
+
+Clicking the \faStar{} button opens the Achievements List, which presents a set of tasks organized into categories. Each task describes what needs to be done to complete it. As you complete achievements, new ones become available. Newly unlocked achievements are marked with an exclamation icon, while completed ones are marked with a checkmark.
 
 \subsubsection{Connection information pop-up}
 \label{connectionpopup}
@@ -4134,6 +4159,7 @@ Labels accompanied by the \faCaretDown{}~symbol can be collapsed out of the view
 
 \begin{itemize}
 \item \emph{\faEyeSlash{}~Hide} -- Hides the label along with the content associated to it. To make the label visible again, you must find it in the options menu (section~\ref{options}).
+\item \emph{\faThumbtack{}~Pin} -- Pins the track so that it remains visible while scrolling the timeline view vertically. Pinned threads and GPU queues are anchored to the top of the view, while pinned plots are anchored to the bottom. Selecting \emph{Unpin} on a pinned track releases it.
 \end{itemize}
 
 Under the \faCaretDown{}~symbol are a series of points that allow to limit the depth of the zones displayed. Hover the~\faArrowPointer{}~mouse pointer over a circle to display a line visualizing the cutting point, then click the \MMB{}~middle mouse button to apply or remove a zone depth limit.
@@ -4288,6 +4314,7 @@ When memory profiling (section~\ref{memoryprofiling}) is enabled, Tracy will aut
 Another plot that Tracy automatically provides is the \emph{\faGaugeHigh{}~CPU usage} plot, which represents the total system CPU usage percentage (it is not limited to the profiled application).
 
 \subsubsection{Navigating the view}
+\label{navigatingview}
 
 Hovering the \faArrowPointer{} mouse pointer over the timeline view will display a vertical line that you can use to line up events in multiple threads visually. Dragging the \LMB{}~left mouse button will display the time measurement of the selected region.
 
@@ -4382,14 +4409,14 @@ Enabling the \emph{Inherit parent colors} option will cause zones that have a co
 \begin{itemize}
 \item \emph{Disabled} -- Shortening of zone names is not performed and names are always displayed in full (e.g.\ \texttt{bool ns::container<float>::add(const float\&)}).
 \item \emph{Minimal length} -- Always reduces zone name to minimal length, even if there is space available for a longer form (e.g.\ \texttt{add()}).
-\item \emph{Only normalize} -- Only performs normalization of the zone name\footnote{The normalization process removes the function \texttt{const} qualifier, some common return type declarations and all function parameters and template arguments.}, but does not remove namespaces (e.g.\ \texttt{ns::container<>::add()}).
+\item \emph{Only normalize} -- Only performs normalization of the zone name\footnote{The normalization process removes the function \texttt{const} qualifier, the return type declaration and all function parameters and template arguments.}, but does not remove namespaces (e.g.\ \texttt{ns::container<>::add()}).
 \item \emph{As needed} -- Name shortening steps will be performed only if there is no space to display a complete zone name, and only until the name fits available space, or shortening is no longer possible (e.g.\ \texttt{container<>::add()}).
 \item \emph{As needed + normalize} -- Same as above, but zone name normalization will always be performed, even if the entire zone name fits in the space available.
 \end{itemize}
 Function names in the remaining places across the UI will be normalized unless this option is set to \emph{Disabled}.
 \end{itemize}
 \item \emph{\faLock{} Draw locks} -- Controls the display of locks. If the \emph{Only contended} option is selected, the profiler won't display the non-blocking regions of locks (see section~\ref{zoneslocksplots}). The \emph{Locks} drop-down allows disabling the display of locks on a per-lock basis. As a convenience, the list of locks is split into the single-threaded and multi-threaded (contended and uncontended) categories. Clicking the \RMB{}~right mouse button on a lock label opens the lock information window (section~\ref{lockwindow}).
-\item \emph{\faSignature{} Draw plots} -- Allows disabling display of plots. Individual plots can be disabled in the \emph{Plots} drop-down. The vertical size of the plots can be adjusted using the \emph{Plot heights} slider.
+\item \emph{\faSignature{} Draw plots} -- Allows disabling display of plots. Individual plots can be disabled in the \emph{Plots} drop-down. The vertical size of the plots can be adjusted using the \emph{Plot heights} slider. The plots list can be filtered using the \emph{\faFilter{}~Filter plots} entry field. Refer to section~\ref{messages} for a more detailed description of the expression syntax. The \emph{Select all} and \emph{Unselect all} buttons operate only on the filtered entries. The \emph{Flat} and \emph{Hierarchical} radio buttons select how the list is presented: as a flat list, or as a collapsible tree, where each tree level is a component of the plot name separated by a slash (\texttt{/}). For example, a plot named \texttt{GPU/Counters/Draws} is displayed under the \texttt{GPU} and \texttt{Counters} tree nodes, as the \texttt{Draws} entry.
 \item \emph{\faShuffle{} Visible threads} -- Here you can select which threads are visible on the timeline. You can change the display order of threads by dragging thread labels. Threads can be sorted alphabetically with the \emph{Sort} button.
 \item \emph{\faImages{} Visible frame sets} -- Frame set display can be enabled or disabled here. Note that disabled frame sets are still available for selection in the frame set selection drop-down (section~\ref{controlmenu}) but are marked with a dimmed font.
 \end{itemize}
@@ -5340,13 +5367,6 @@ spec-default = true
 spec-type = draft-mtp
 chat-template-kwargs = {"preserve_thinking": true}
 ctx-size = 100000
-
-[nomic-ai/nomic-embed-text-v1.5-GGUF:Q4_K_M]
-hf = nomic-ai/nomic-embed-text-v1.5-GGUF:Q4_K_M
-embedding = true
-parallel = 4
-ctx-size = 8192
-cache-ram = 0
 \end{lstlisting}
 \item Run \texttt{llama serve -{}-models-preset llama.ini}
 \item Connect to llama.cpp inside the profiler!
@@ -5357,6 +5377,7 @@ The models will be automatically downloaded when trying to access them for the f
 If you have the resources available you may try replacing \texttt{bartowski/Qwen\_Qwen3.6-35B-A3B-GGUF:Q4\_K\_M} with \texttt{unsloth/Qwen3.6-27B-MTP-GGUF:Q4\_K\_M} in the configuration file to get a more capable model.
 
 \subsection{Service provider}
+\label{serviceprovider}
 
 To get started, you will need to install an LLM\footnote{Large Language Model.} provider on your system. Any service that's compatible with the standard API should work, but some may work better than others. The LLM field is advancing quickly, with new models frequently being released that often require specific support from provider services to deliver the best experience.
 
@@ -5366,15 +5387,12 @@ There are no ideal LLM providers, but here are some options:
 
 \begin{itemize}
 \item \emph{llama.cpp} (\url{https://github.com/ggml-org/llama.cpp}) -- Recommended as the easiest to use. Clone from git and build it yourself. By default it fits the model automatically to available memory. It is rapidly advancing with new features and model support. Most other providers use it to do the actual work, and they typically use an outdated release. The \url{https://llama.app/} site might provide easy way to install llama.
-\item \emph{llama-swap} (\url{https://github.com/mostlygeek/llama-swap}) -- Wrapper for llama.cpp that allows model selection. Recommended to augment the above.
 \item \emph{LM Studio} (\url{https://lmstudio.ai/}) -- It is easy to install on all platforms and has a GUI. But it is overwhelming when it comes to the number of options it offers. Some people may question the licensing. Its features lag a behind llama.cpp. Manual configuration of each model is required. To get it to work properly, go to it settings (using the gear icon in the bottom right corner of the program window), then select the Developer tab and enable \enquote{When applicable, separate \texttt{reasoning\_content} and \texttt{content} in API responses}.
 \end{itemize}
 
 \subsection{Model selection}
 
 Once you have installed the service provider, you will need to download the model files. The exact process depends on the provider you chose. LM Studio, for example, has a built-in downloader with an easy-to-use UI. For llama.cpp, you can follow their documentation (e.g., the \texttt{-hf} parameter) or download the model file via your web browser. Tracy will not issue commands to download any model on its own.
-
-There are three different model types that Tracy expects to have available. Ideally all three models would be loaded and ready to go at the same time.
 
 \subsubsection{Chat model}
 
@@ -5412,18 +5430,6 @@ Each token present in the context window may require a fairly large amount of me
 The realistic minimum required context size for Tracy to run the assistant is 100K tokens, but feel free to experiment.
 \end{bclogo}
 
-\subsubsection{Embedding model}
-
-This is a small model used for semantic search in the user manual. This should be \textbf{nomic-embed-text-1.5}, which is provided by default by LM Studio, or which you can download on your own for llama.cpp.
-
-LM Studio properly labels the model's capabilities. This is not the case with the llama.cpp/llama-swap setup. To make it work, your embedding model's name must contain the word \texttt{embed}.
-
-\subsubsection{Fast model}
-
-Sometimes Tracy needs to do some language processing where speed is more important than the smarts. The default setting is to use the chat model with the reasoning disabled, which is fine for most applications.
-
-It may be more convenient to use a small, quick model instead, in which case enable the \emph{Fast model} checkbox and choose the second model. To save precious GPU resources for the chat model, you may want to keep this model entirely in system RAM (set \texttt{-ngl 0} for llama.cpp or set \enquote{GPU offload} to 0 in LM Studio) and disable the KV cache offload to GPU (set \texttt{-nkvo} for llama.cpp or disable \enquote{Offload KV Cache to GPU Memory} in LM Studio).
-
 \subsubsection{In practice}
 
 So, which model should you run and what hardware you need to be able to do so? Let's take look at some example systems.
@@ -5455,7 +5461,6 @@ The control section allows you to clear the chat contents, reconnect to the LLM 
 \begin{itemize}
 \item \emph{\faPlug{}~API} -- Enter the endpoint URL of the LLM provider here. A drop-down list is provided as a convenient way to select the default configuration of various providers. Note that the drop-down list is only used to fill in the endpoint URL. While Tracy does adapt to different ways each provider behaves, the feature detection is performed based on the endpoint conversation, not the drop-down selection.
 \item \emph{\faComments{}~Chat model} -- Here you can select one of the models you have configured in the LLM provider for chat.
-\item \emph{\faBookBookmark{}~Embeddings model} -- Select the vector embeddings model.
 \item \emph{Personality} -- Choose how the assistant should behave. Note that the actual behavior will vary depending on the language model you have chosen. The following options are available:
 	\begin{itemize}
 	\item \emph{\faFaceMeh{}~Assistant} -- The default behavior of the model with Tracy Assist role guidance.
@@ -5464,12 +5469,11 @@ The control section allows you to clear the chat contents, reconnect to the LLM 
 	\end{itemize}
 Personality changes do not take effect until you start a new chat.
 \item \emph{\faEarthAmericas{}~Internet access} -- Determines whether the model can access network resources such as Wikipedia queries, web searches, and web page retrievals.
-\item \emph{\faTag{}~Annotate call stacks} -- Enables automatic annotation of call stacks (see section~\ref{callstackwindow}). Disabled by default, as it requires proper configuration of the fast model.
+\item \emph{\faTag{}~Annotate call stacks} -- Enables automatic annotation of call stacks (see section~\ref{callstackwindow}). Disabled by default.
 \item \emph{\faHandPointRight{}~Show summary} -- Shows a short conversation topic after the initial question is asked.
 \item \emph{\faCommentDots{}~Chat suggestions} -- Suggests the next question the user may want to ask.
 \item \emph{Advanced} -- More advanced options are hidden here.
 \begin{itemize}
-\item \emph{\faBoltLightning{}~Fast model} -- Select the fast model.
 \item \emph{\faTemperatureHalf{}~Temperature} -- Allows changing default model temperature setting.
 \item \emph{\faLightbulb{}~Show all thinking regions} -- Always shows all reasoning sections and all tool calls made by model.
 \item \emph{Tool reply size limit} -- Configurable maximum size for tool responses.
@@ -5477,8 +5481,6 @@ Personality changes do not take effect until you start a new chat.
 \item \emph{Google Search Engine} and \emph{API Key} -- Enables use of Google search. If this is not set, searches will fall back to Brave search, and then to DuckDuckGo, which is very rate limited.
 \end{itemize}
 \end{itemize}
-
-The \emph{\faBook{}~Learn manual} button is used to build the search index for the user manual. This process only takes a short amount of time, and the results are cached until either the embeddings model changes or the manual is updated.
 
 The horizontal meter directly below shows how much of the context size has been used. Tracy uses various techniques to manage context size, such as limiting the amount of data provided to the model or removing older data. However, the context will eventually be fully utilized during an extended conversation, resulting in a significant degradation of the quality of model responses.
 
@@ -5499,7 +5501,7 @@ The automated assistant has access to a set of tools that allow it to gather inf
 \item \emph{Dictionary} -- Look up word definitions in Wiktionary.
 \item \emph{Web search} -- Search the web for information. Uses Google Search API if configured, otherwise falls back to Brave search, and then to DuckDuckGo.
 \item \emph{Webpage retrieval} -- Fetch and parse webpage content for analysis.
-\item \emph{Manual search} -- Perform semantic search in this user manual. Requires an embeddings model to be selected and the \emph{Learn manual} button to be clicked.
+\item \emph{Manual search} -- Search this user manual.
 \item \emph{Source file} -- Retrieve source file contents from the captured trace.
 \item \emph{Source search} -- Search within the captured source files using regular expressions.
 \item \emph{Symbol disassembly} -- Retrieve the disassembly and the captured profiling data of the symbol.
@@ -5526,10 +5528,10 @@ Attachments can be added through the \emph{\faRobot{}~Tracy Assist} buttons avai
 
 Contents of some attachments can be viewed by clicking the \emph{\faEye{}~View} button next to the attachment.
 
-\section{Exporting zone statistics to CSV}
+\section{Exporting statistics to CSV}
 \label{csvexport}
 
-You can use the command-line utility \texttt{tracy-csvexport} from the \texttt{csvexport} directory to export primary zone statistics from a saved trace into a CSV format.
+You can use the command-line utility \texttt{tracy-csvexport} from the \texttt{csvexport} directory to export primary zone and frame statistics from a saved trace into a CSV format.
 The tool requires a single .tracy file as an argument and prints the result into the standard output (stdout), from where you can redirect it into a file or use it as an input into another tool.
 By default, the utility will list all zones with the following columns:
 
@@ -5551,6 +5553,8 @@ You can customize the output with the following command line options:
 \begin{itemize}
   \item \texttt{-h, -\hspace{-1.25ex} -help} -- Display a help message
   \item \texttt{-f, -\hspace{-1.25ex} -filter <name>} -- Filter the zone names
+  \item \texttt{-F, -\hspace{-1.25ex} -frames} -- Report frame statistics, one row per frame set
+  \item \texttt{-S, -\hspace{-1.25ex} -sections} -- Add per-section frame statistics (only available with \texttt{-F})
   \item \texttt{-c, -\hspace{-1.25ex} -case} -- Make the name filtering case sensitive
   \item \texttt{-s, -\hspace{-1.25ex} -sep <separator>} -- Customize the CSV separator (default is \enquote{\texttt{,}})
   \item \texttt{-e, -\hspace{-1.25ex} -self} -- Use self time (equivalent to the \enquote{Self time} toggle in the profiler GUI)
@@ -5560,6 +5564,29 @@ You can customize the output with the following command line options:
   \item \texttt{-p, -\hspace{-1.25ex} -plot} -- Report plot data (only available with \texttt{-u})
   \item \texttt{-t, -\hspace{-1.25ex} -truncated\_mean [percentile]} -- Report truncated mean; the percentile argument is optional and defaults to 90 (valid range: 1--99)
 \end{itemize}
+
+The \texttt{-F} option reports frame statistics instead, with one row per frame set and the following columns:
+
+\begin{itemize}
+  \item \texttt{frame\_set} -- Frame set name
+  \item \texttt{continuous} -- 1 when the frame set is made of continuous frames, 0 when it is made of discontinuous ones (see section~\ref{markingframes})
+  \item \texttt{frames} -- Number of frames in the set
+  \item \texttt{counts} -- Number of frames included in the statistics
+  \item \texttt{total\_ns} -- Total frame time in nanoseconds
+  \item \texttt{span\_perc} -- Total frame time as a percentage of the program's execution time
+  \item \texttt{min\_ns} -- Minimum frame time in nanoseconds
+  \item \texttt{max\_ns} -- Maximum frame time in nanoseconds
+  \item \texttt{mean\_ns} -- Mean frame time in nanoseconds
+  \item \texttt{median\_ns} -- Median frame time in nanoseconds
+  \item \texttt{std\_ns} -- Standard deviation of the frame time in nanoseconds
+  \item \texttt{cv\_perc} -- Coefficient of variation (standard deviation divided by the mean) as a percentage
+  \item \texttt{p75\_ns} -- Frame time at the 75th percentile in nanoseconds
+  \item \texttt{p90\_ns} -- Frame time at the 90th percentile in nanoseconds
+  \item \texttt{p99\_ns} -- Frame time at the 99th percentile in nanoseconds
+  \item \texttt{p99\_9\_ns} -- Frame time at the 99.9th percentile in nanoseconds
+\end{itemize}
+
+The \texttt{-S} option extends the report with per-section rows, listing for each section name the statistics of the frames during which that section was active. The \texttt{section} column holds the section name, which is empty for the frame set rows, and \texttt{instances} holds the number of recorded section instances.
 
 \section{Importing external profiling data}
 \label{importingdata}

@@ -132,7 +132,7 @@ public:
         MemWrite( &item->gpuNewContext.thread, uint32_t(0) );   // #TODO: why not GetThreadHandle()?
         MemWrite( &item->gpuNewContext.period, 1.0f );
         MemWrite( &item->gpuNewContext.context, uint8_t(m_contextId));
-        MemWrite( &item->gpuNewContext.flags, GpuContextFlags(0) );
+        MemWrite( &item->gpuNewContext.flags, GpuContextNone );
         MemWrite( &item->gpuNewContext.type, GpuContextType::Direct3D11 );
 
 #ifdef TRACY_ON_DEMAND
@@ -183,6 +183,12 @@ public:
 #ifdef TRACY_ON_DEMAND
         if( !GetProfiler().IsConnected() )
         {
+            if( m_previousCheckpoint != m_nextCheckpoint )
+            {
+                D3D11_QUERY_DATA_TIMESTAMP_DISJOINT disjoint = { };
+                if( m_immediateDevCtx->GetData( m_disjointQuery, &disjoint, sizeof( disjoint ), D3D11_ASYNC_GETDATA_DONOTFLUSH ) != S_OK ) return;
+                m_immediateDevCtx->Begin( m_disjointQuery );
+            }
             m_previousCheckpoint = m_nextCheckpoint = m_queryCounter;
             return;
         }

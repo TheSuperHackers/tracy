@@ -99,7 +99,7 @@ void View::DrawThread( const TimelineContext& ctx, const ThreadData& thread, con
     if( displayCropper ) 
     {
         ImGui::PopClipRect();
-        if( depth > 0 ) DrawThreadCropper( depth, thread.id, croppperPosX, yPos, ostep, cropperWidth, hasCtxSwitch );
+        if( depth > 0 ) DrawThreadCropper( depth, thread.id, croppperPosX, yPos, ostep, cropperWidth, hasCtxSwitch, ctx.hover );
     }
 }
 
@@ -124,13 +124,13 @@ void View::DrawThreadMessagesList( const TimelineContext& ctx, const std::vector
 
         unsigned int color = 0xFFDDDDDD;
         float animOff = 0;
-        if( v.highlight )
+        if( v.highlight || v.selected )
         {
-            color = 0xFF4444FF;
+            color = v.highlight ? 0xFF4444FF : 0xFF44DDFF;
             if( !isMsgHovered )
             {
                 animOff = -fabs( sin( s_time * 8 ) ) * th;
-                m_wasActive.store( true, std::memory_order_release );
+                RequestRefresh();
             }
         }
 
@@ -165,6 +165,7 @@ void View::DrawThreadMessagesList( const TimelineContext& ctx, const std::vector
             {
                 m_showMessages = true;
                 m_msgToFocus = &msg;
+                m_msgSelected = &msg;
             }
             if( IsMouseClicked( ImGuiMouseButton_Middle ) )
             {
@@ -640,7 +641,7 @@ void View::DrawZoneList( const TimelineContext& ctx, const std::vector<TimelineD
     }
 }
 
-void View::DrawThreadCropper( const int depth, const uint64_t tid, const float xPos, const float yPos, const float ostep, const float cropperWidth, const bool hasCtxSwitches )
+void View::DrawThreadCropper( const int depth, const uint64_t tid, const float xPos, const float yPos, const float ostep, const float cropperWidth, const bool hasCtxSwitches, const bool hover )
 {
     const ImVec2 mousePos = ImGui::GetMousePos();
     const bool clicked = IsMouseClicked( ImGuiMouseButton_Left );
@@ -677,12 +678,11 @@ void View::DrawThreadCropper( const int depth, const uint64_t tid, const float x
         const float dx = mousePos.x - center.x;
         const float dy = mousePos.y - center.y;
 
-        if( dx * dx + dy * dy <= hradius * hradius )
+        if( hover && dx * dx + dy * dy <= hradius * hradius )
         {
             draw->AddCircle( center, hradius, 0xFFFFFFFF, 0, hoverCircleThickness );
-            const float wPosX = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMin().x;
-            const float wSizeX = ImGui::GetWindowContentRegionMax().x;
-            draw->AddLineH( wPosX, wPosX + wSizeX, yPos + ( lane + 1 ) * ostep, 0x880000FF, 2.0f * GetScale() );
+            const auto winPos = ImGui::GetWindowPos();
+            draw->AddLineH( winPos.x, winPos.x + ImGui::GetWindowWidth(), yPos + ( lane + 1 ) * ostep, 0x880000FF, 2.0f * GetScale() );
             if( clicked )
             {
                 const int newDepthLimit = lane + 1;

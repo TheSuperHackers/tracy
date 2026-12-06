@@ -1673,7 +1673,7 @@ void View::DrawFindZone()
                             const auto c = uint32_t( ( sin( s_time * 10 ) * 0.25 + 0.75 ) * 255 );
                             const auto color = 0xFF000000 | ( c << 16 ) | ( c << 8 ) | c;
                             DrawLine( draw, ImVec2( dpos.x + zonePos, dpos.y ), ImVec2( dpos.x + zonePos, dpos.y+Height-2 ), color );
-                            m_wasActive.store( true, std::memory_order_release );
+                            RequestRefresh();
                         }
                     }
                 }
@@ -1711,7 +1711,8 @@ void View::DrawFindZoneCpuDetails( int16_t matchSrcloc )
     ImGui::AlignTextToFramePadding();
     TextDisabledUnformatted( "Filter user text:" );
     ImGui::SameLine();
-    bool filterChanged = m_userTextFilter.Draw( ICON_FA_FILTER "###resultFilter", 200 );
+    ImGui::SetNextItemWidth( 200 );
+    bool filterChanged = m_userTextFilter.Draw( ICON_FA_FILTER "###resultFilter" );
 
     ImGui::SameLine();
     if( ImGui::Button( ICON_FA_DELETE_LEFT " Clear###userText" ) )

@@ -10,13 +10,17 @@
 namespace tracy
 {
 
-// Short list based on GetTypes() in TracySourceTokenizer.cpp
-constexpr const char* TypesList[] = {
-    "bool ", "char ", "double ", "float ", "int ", "long ", "short ",
-    "signed ", "unsigned ", "void ", "wchar_t ", "size_t ", "int8_t ",
-    "int16_t ", "int32_t ", "int64_t ", "intptr_t ", "uint8_t ", "uint16_t ",
-    "uint32_t ", "uint64_t ", "ptrdiff_t ", nullptr
-};
+static constexpr char OpSyms[] = "+-*/%^&|~!<>=[](){}\"";
+
+static bool IsOperatorBracket( const char* start, const char* ptr )
+{
+    auto anchor = ptr;
+    while( anchor > start && strchr( OpSyms, anchor[-1] ) != nullptr ) anchor--;
+    if( ptr - anchor >= 2 ) return false;
+    if( ptr - anchor == 1 && ptr[-1] != '<' ) return false;
+    if( anchor - start < 8 || memcmp( anchor - 8, "operator", 8 ) != 0 ) return false;
+    return anchor == start + 8 || anchor[-9] == ' ' || anchor[-9] == ':';
+}
 
 const char* ShortenZoneName( ShortenName type, const char* name, ImVec2& tsz, float zsz )
 {
@@ -38,6 +42,11 @@ const char* ShortenZoneName( ShortenName type, const char* name, ImVec2& tsz, fl
         memcpy( dst, start, ptr - start + 1 );
         dst += ptr - start + 1;
         if( ptr == end ) break;
+        if( IsOperatorBracket( name, ptr ) )
+        {
+            ptr++;
+            continue;
+        }
         cnt++;
         ptr++;
         while( cnt > 0 )
@@ -81,27 +90,42 @@ const char* ShortenZoneName( ShortenName type, const char* name, ImVec2& tsz, fl
     }
 
     ptr = buf;
-    for(;;)
+    auto params = end;
+    while( params > buf && params[-1] != '(' ) params--;
+    if( params > buf )
     {
-        auto match = TypesList;
-        while( *match )
+        auto sp = params;
+        for(;;)
         {
-            auto m = *match;
-            auto p = ptr;
-            while( *m )
+            while( sp > buf && sp[-1] != ' ' ) sp--;
+            if( sp == buf ) break;
+            sp--;
+            auto word = sp;
+            while( word > buf && word[-1] != ' ' ) word--;
+            bool operatorSpace = false;
+            for( auto o = word; o + 8 <= sp; o++ )
             {
-                if( *m != *p ) break;
-                m++;
-                p++;
+                if( ( o == word || o[-1] == ':' ) && memcmp( o, "operator", 8 ) == 0 )
+                {
+                    auto t = o + 8;
+                    while( t < sp && strchr( OpSyms, *t ) != nullptr ) t++;
+                    if( t == sp )
+                    {
+                        operatorSpace = true;
+                        break;
+                    }
+                }
             }
-            if( !*m )
+            if( !operatorSpace )
             {
-                ptr = p;
+                auto q = buf;
+                while( q + 9 <= sp && memcmp( q, "operator ", 9 ) != 0 ) q++;
+                if( q + 9 > sp ) ptr = sp + 1;
                 break;
             }
-            match++;
+            if( word == buf ) break;
+            sp = word;
         }
-        if( !*match ) break;
     }
 
     tsz = ImGui::CalcTextSize( ptr, end );
@@ -112,6 +136,7 @@ const char* ShortenZoneName( ShortenName type, const char* name, ImVec2& tsz, fl
         auto p = ptr;
         while( p < end && *p != ':' ) p++;
         if( p == end ) return ptr;
+        if( p - ptr >= 9 && memcmp( ptr, "operator ", 9 ) == 0 ) return ptr;
         p++;
         while( p < end && *p == ':' ) p++;
         ptr = p;
@@ -170,6 +195,13 @@ uint32_t GetPlotColor( const PlotData& plot, const Worker& worker )
         assert( false );
         return 0;
     }
+}
+
+const char* GetPlotName( const PlotData& plot, const Worker& worker )
+{
+    if( plot.type == PlotType::SysTime ) return "CPU usage";
+    if( plot.type == PlotType::Memory && plot.name == 0 ) return "Memory usage";
+    return worker.GetString( plot.name );
 }
 
 const char* FormatPlotValue( double val, PlotValueFormatting format )

@@ -301,6 +301,7 @@ void View::DrawZoneInfoWindow()
             }
             if( ImGui::Button( ICON_FA_ALIGN_JUSTIFY " Call stack" ) )
             {
+                if( s_config.achievements ) Achieve( "zoneCallstacks" );
                 m_callstackView = {
                     .id = extra.callstack.Val(),
                     .thread = tid
@@ -923,10 +924,17 @@ void View::DrawZoneInfoWindow()
                                 ImGui::PushID( *msgit );
                                 ImGui::TableNextRow();
                                 ImGui::TableNextColumn();
-                                if( ImGui::Selectable( m_messageTimeRelativeToZone ? TimeToString( (*msgit)->time - ev.Start() ) : TimeToStringExact( (*msgit)->time ), m_msgHighlight == *msgit, ImGuiSelectableFlags_SpanAllColumns ) )
+                                const bool highlight = m_msgHighlight == *msgit;
+                                const bool selected = highlight || GetMessageSelected() == *msgit;
+                                ImGui::PushStyleColor( ImGuiCol_Header, highlight ? 0x664444FF : 0x6644DDFF );
+                                ImGui::PushStyleColor( ImGuiCol_HeaderHovered, 0x664444FF );
+                                ImGui::PushStyleColor( ImGuiCol_HeaderActive, 0x664444FF );
+                                if( ImGui::Selectable( m_messageTimeRelativeToZone ? TimeToString( (*msgit)->time - ev.Start() ) : TimeToStringExact( (*msgit)->time ), selected, ImGuiSelectableFlags_SpanAllColumns ) )
                                 {
+                                    m_msgSelected = *msgit;
                                     CenterAtTime( (*msgit)->time );
                                 }
+                                ImGui::PopStyleColor( 3 );
                                 if( ImGui::IsItemHovered() )
                                 {
                                     m_msgHighlight = *msgit;
@@ -1512,6 +1520,7 @@ void View::DrawGpuInfoWindow()
             }
             if( ImGui::Button( ICON_FA_ALIGN_JUSTIFY " Call stack" ) )
             {
+                if( s_config.achievements ) Achieve( "zoneCallstacks" );
                 m_callstackView = {
                     .id = ev.callstack.Val(),
                     .thread = m_gpuInfoWindowThread
@@ -1974,6 +1983,11 @@ void View::DrawGpuInfoChildren( const V& children, int64_t ztime )
 
 void View::ShowZoneInfo( const ZoneEvent& ev )
 {
+    if( s_config.achievements ) Achieve( "inspectZone" );
+    if( s_config.achievements && m_worker.HasZoneExtra( ev ) && m_worker.GetZoneExtra( ev ).text.Active() )
+    {
+        Achieve( "annotateZones" );
+    }
     if( m_zoneInfoWindow && m_zoneInfoWindow != &ev )
     {
         m_zoneInfoStack.push_back( m_zoneInfoWindow );
@@ -1989,6 +2003,7 @@ void View::ShowZoneInfo( const ZoneEvent& ev )
 
 void View::ShowZoneInfo( const GpuEvent& ev, uint64_t thread )
 {
+    if( s_config.achievements ) Achieve( "profileGpu" );
     if( m_gpuInfoWindow && m_gpuInfoWindow != &ev )
     {
         m_gpuInfoStack.push_back( m_gpuInfoWindow );

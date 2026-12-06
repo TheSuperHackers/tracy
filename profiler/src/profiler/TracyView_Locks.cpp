@@ -125,6 +125,7 @@ void View::DrawLockHeader( uint32_t id, const LockMap& lockmap, const SourceLoca
 
             if( IsMouseClicked( ImGuiMouseButton_Left ) )
             {
+                if( s_config.achievements ) Achieve( "watchLocks" );
                 m_lockInfoWindow = id;
             }
             if( IsMouseClicked( ImGuiMouseButton_Middle ) )
@@ -193,6 +194,7 @@ int View::DrawLocks( const TimelineContext& ctx, const std::vector<std::unique_p
                 {
                     if( IsMouseClicked( ImGuiMouseButton_Left ) )
                     {
+                        if( s_config.achievements ) Achieve( "watchLocks" );
                         m_lockInfoWindow = lock.id;
                     }
                     if( IsMouseClicked( ImGuiMouseButton_Middle ) )
@@ -469,7 +471,7 @@ int View::DrawLocks( const TimelineContext& ctx, const std::vector<std::unique_p
                 {
                     const auto t = uint8_t( ( sin( std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::system_clock::now().time_since_epoch() ).count() * 0.01 ) * 0.5 + 0.5 ) * 255 );
                     draw->AddRect( wpos + ImVec2( std::max( px0, -10.0 ), offset ), wpos + ImVec2( std::min( px1, double( w + 10 ) ), offset + ty ), 0x00FFFFFF | ( t << 24 ), 0.f, 2.f );
-                    m_wasActive.store( true, std::memory_order_release );
+                    RequestRefresh();
                 }
                 else if( v.num == 1 )
                 {
@@ -607,6 +609,7 @@ void View::DrawLockInfoWindow()
         ImGui::TextDisabled( "(%zu)", lock.threads.size() );
         if( threadList )
         {
+            if( s_config.achievements ) Achieve( "lockContention" );
             for( const auto& ti : lock.threads )
             {
                 SmallColorBox( GetThreadColor( ti.thread, 0 ) );

@@ -72,7 +72,7 @@ endif()
 CPMAddPackage(
     NAME zstd
     GITHUB_REPOSITORY facebook/zstd
-    GIT_TAG v1.5.7
+    GIT_TAG v1.6.0
     OPTIONS
         "ZSTD_BUILD_SHARED OFF"
     EXCLUDE_FROM_ALL TRUE
@@ -154,7 +154,7 @@ if(VENDOR_GUI)
         CPMAddPackage(
             NAME freetype
             GITHUB_REPOSITORY freetype/freetype
-            GIT_TAG VER-2-14-3
+            GIT_TAG VER-2-15-0
             OPTIONS
                 "FT_DISABLE_HARFBUZZ ON"
                 "FT_WITH_HARFBUZZ OFF"
@@ -173,7 +173,7 @@ if(VENDOR_GUI)
     CPMAddPackage(
         NAME ImGui
         GITHUB_REPOSITORY ocornut/imgui
-        GIT_TAG v1.92.9b-docking
+        GIT_TAG v1.93.1-docking
         DOWNLOAD_ONLY TRUE
         PATCHES
             "${CMAKE_CURRENT_LIST_DIR}/imgui-emscripten.patch"
@@ -231,7 +231,7 @@ if(VENDOR_GUI)
         CPMAddPackage(
             NAME nfd
             GITHUB_REPOSITORY btzy/nativefiledialog-extended
-            GIT_TAG v1.4.0
+            GIT_TAG v1.4.1
             EXCLUDE_FROM_ALL TRUE
             PATCHES
                 "${CMAKE_CURRENT_LIST_DIR}/nfd-xdg-foreign-v2.patch"
@@ -246,7 +246,7 @@ if(VENDOR_GUI)
     CPMAddPackage(
         NAME md4c
         GITHUB_REPOSITORY mity/md4c
-        GIT_TAG 00788b157b2b6ef3efd8659b66f6521229f382d7
+        GIT_TAG 60e8065cfccd5d7ac561115f9a9bfbdf811f5cc9
         OPTIONS
             "BUILD_SHARED_LIBS OFF"
         EXCLUDE_FROM_ALL TRUE
@@ -261,7 +261,7 @@ if(VENDOR_GUI)
         CPMAddPackage(
             NAME base64
             GITHUB_REPOSITORY aklomp/base64
-            GIT_TAG v0.5.2
+            GIT_TAG v0.5.3
             OPTIONS
                 "BASE64_BUILD_CLI OFF"
                 "BASE64_WITH_OpenMP OFF"
@@ -277,15 +277,6 @@ if(VENDOR_GUI)
             GIT_TAG 5.8.0
             PATCHES
                 "${CMAKE_CURRENT_LIST_DIR}/tidy-cmake.patch"
-            EXCLUDE_FROM_ALL TRUE
-        )
-
-        # usearch
-
-        CPMAddPackage(
-            NAME usearch
-            GITHUB_REPOSITORY unum-cloud/usearch
-            GIT_TAG v2.26.2
             EXCLUDE_FROM_ALL TRUE
         )
 
@@ -318,7 +309,7 @@ if(VENDOR_GUI)
             CPMAddPackage(
                 NAME libcurl
                 GITHUB_REPOSITORY curl/curl
-                GIT_TAG curl-8_22_0
+                GIT_TAG curl-8_23_0
                 OPTIONS
                     "BUILD_STATIC_LIBS ON"
                     "BUILD_SHARED_LIBS OFF"

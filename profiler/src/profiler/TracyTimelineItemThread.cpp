@@ -256,6 +256,34 @@ void TimelineItemThread::HeaderTooltip( const char* label ) const
     ImGui::EndTooltip();
 }
 
+static bool IsThreadNamePlaceholder( const char* name, const std::string& program )
+{
+    if( name == nullptr || name[0] == '\0' || strcmp( name, "???" ) == 0 ) return true;
+    if( strcmp( name, "Main thread" ) == 0 ) return true;
+    if( strncmp( name, "Tracy ", 6 ) == 0 ) return true;  // client library helper threads
+    if( program.empty() ) return false;
+    if( const auto slash = strchr( name, '/' ) ) name = slash + 1;  // imported traces prefix names with program[pid]/
+    char a[512], b[512];
+    auto normalize = []( char* dst, size_t sz, const char* src ) {
+        size_t o = 0;
+        for( ; src[o] != '\0' && o + 1 < sz; o++ ) dst[o] = (char)tolower( (unsigned char)src[o] );
+        dst[o] = '\0';
+        const auto len = strlen( dst );
+        if( len > 4 && strcmp( dst + len - 4, ".exe" ) == 0 ) dst[len - 4] = '\0';
+    };
+    normalize( a, sizeof( a ), name );
+    normalize( b, sizeof( b ), program.c_str() );
+    return strcmp( a, b ) == 0;
+}
+
+void TimelineItemThread::HeaderClicked()
+{
+    if( s_config.achievements && !IsThreadNamePlaceholder( m_worker.GetThreadName( m_thread->id ), m_worker.GetCaptureProgram() ) )
+    {
+        m_view.Achieve( "nameThreads" );
+    }
+}
+
 void TimelineItemThread::HeaderExtraContents( const TimelineContext& ctx, int offset, float labelWidth )
 {
     m_view.DrawThreadMessagesList( ctx, m_msgDraw, offset, m_thread->id );
@@ -281,6 +309,7 @@ void TimelineItemThread::HeaderExtraContents( const TimelineContext& ctx, int of
         {
             if( IsMouseClicked( ImGuiMouseButton_Left ) )
             {
+                if( s_config.achievements ) m_view.Achieve( "ghostZones" );
                 m_ghost = !m_ghost;
             }
         }
@@ -712,6 +741,8 @@ void TimelineItemThread::PreprocessMessages( const TimelineContext& ctx, const V
 
     const auto hMsg = m_view.GetMessageHighlight();
     const auto hThread = hMsg ? m_worker.DecompressThread( hMsg->thread ) : 0;
+    const auto sMsg = m_view.GetMessageSelected();
+    const auto sThread = sMsg ? m_worker.DecompressThread( sMsg->thread ) : 0;
 
     while( it < end )
     {
@@ -719,24 +750,16 @@ void TimelineItemThread::PreprocessMessages( const TimelineContext& ctx, const V
         const auto nextTime = msgTime + MinVisNs;
         const auto next = std::upper_bound( it, vec.end(), nextTime, [] ( const auto& lhs, const auto& rhs ) { return lhs < rhs->time; } );
         const auto num = next - it;
-        bool hilite;
-        if( num == 1 )
-        {
-            hilite = hMsg == *it;
-        }
-        else
-        {
-            if( hMsg && hThread == tid )
-            {
-                const auto hTime = hMsg->time;
-                hilite = (*it)->time <= hTime && ( next == vec.end() || (*next)->time > hTime );
-            }
-            else
-            {
-                hilite = false;
-            }
-        }
-        m_msgDraw.emplace_back( MessagesDraw { *it, hilite, uint32_t( num ) } );
+        const auto contains = [&] ( const MessageData* msg, uint64_t thread ) {
+            if( num == 1 ) return msg == *it;
+            return msg && thread == tid && (*it)->time <= msg->time && ( next == vec.end() || (*next)->time > msg->time );
+        };
+        m_msgDraw.emplace_back( MessagesDraw {
+            .msg = *it,
+            .highlight = contains( hMsg, hThread ),
+            .selected = contains( sMsg, sThread ),
+            .num = uint32_t( num )
+        } );
         it = next;
     }
 }

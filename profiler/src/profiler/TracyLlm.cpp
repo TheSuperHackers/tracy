@@ -31,7 +31,7 @@ extern double s_time;
 
 constexpr size_t InputBufferSize = 1024;
 
-TracyLlm::TracyLlm( Worker& worker, View& view, const TracyManualData& manual )
+TracyLlm::TracyLlm( Worker& worker, View& view )
     : m_exit( false )
     , m_input( nullptr )
     , m_apiInput( nullptr )
@@ -65,11 +65,11 @@ TracyLlm::TracyLlm( Worker& worker, View& view, const TracyManualData& manual )
 
     m_api = std::make_unique<TracyLlmApi>();
     m_chatUi = std::make_unique<TracyLlmChat>( view, worker, m_skills );
-    m_tools = std::make_unique<TracyLlmTools>( worker, view, manual, m_skills );
+    m_tools = std::make_unique<TracyLlmTools>( worker, view, m_skills );
 
-    m_busy = true;
     QueueConnect();
     m_thread = std::thread( [this] { WorkerThread(); } );
+    m_auxThread = std::thread( [this] { AuxWorkerThread(); } );
 }
 
 TracyLlm::~TracyLlm()
@@ -77,15 +77,18 @@ TracyLlm::~TracyLlm()
     delete[] m_input;
     delete[] m_apiInput;
 
-    if( m_thread.joinable() )
+    if( m_thread.joinable() || m_auxThread.joinable() )
     {
         {
             std::lock_guard lock( m_jobsLock );
             if( m_currentJob ) m_currentJob->stop = true;
             m_exit.store( true, std::memory_order_release );
             m_cv.notify_all();
+            m_auxCv.notify_all();
+            m_auxIdleCv.notify_all();
         }
         m_thread.join();
+        m_auxThread.join();
     }
 }
 
@@ -116,36 +119,6 @@ void TracyLlm::Draw( WindowConstraints& constraints )
     }
 
     auto& style = ImGui::GetStyle();
-
-    const auto manualEmbeddingsState = m_tools->GetManualEmbeddingsState();
-    if( manualEmbeddingsState.inProgress )
-    {
-        ImGui::PushFont( g_fonts.normal, FontBig );
-        ImGui::Dummy( ImVec2( 0, ( ImGui::GetContentRegionAvail().y - ImGui::GetTextLineHeight() * 7 ) * 0.5f ) );
-        TextCentered( ICON_FA_BOOK_BOOKMARK );
-        ImGui::Spacing();
-        TextCentered( "Building manual embeddings…" );
-        ImGui::Spacing();
-        DrawWaitingDotsCentered( s_time );
-        ImGui::TextUnformatted( "" );
-        ImGui::PopFont();
-        const float w = 100 * scale;
-        const float ww = ImGui::GetWindowWidth();
-        ImGui::PushStyleVar( ImGuiStyleVar_FramePadding, ImVec2( 0, 0 ) );
-        ImGui::SetCursorPosX( ( ww - w ) * 0.5f );
-        ImGui::ProgressBar( manualEmbeddingsState.progress, ImVec2( w, 0 ), "" );
-        ImGui::PopStyleVar();
-        ImGui::Spacing();
-        char tmp[128];
-        snprintf( tmp, sizeof( tmp ), "Progress: %.1f%%", manualEmbeddingsState.progress * 100 );
-        TextCentered( tmp );
-        ImGui::Spacing();
-        const auto sz = ImGui::CalcTextSize( "Cancel" ).x + style.FramePadding.x * 2;
-        ImGui::SetCursorPosX( ( ImGui::GetWindowWidth() - sz ) * 0.5f );
-        if( ImGui::Button( "Cancel" ) ) m_tools->CancelManualEmbeddings();
-        ImGui::End();
-        return;
-    }
 
     ImGui::PushStyleColor( ImGuiCol_Text, ImVec4( 1.f, 1.f, 0.f, 1.0f ) );
     ImGui::AlignTextToFramePadding();
@@ -197,7 +170,7 @@ void TracyLlm::Draw( WindowConstraints& constraints )
         memcpy( m_apiInput, s_config.llmAddress.c_str(), sz );
         m_apiInput[sz] = 0;
         ImGui::SetNextItemWidth( ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - ImGui::GetStyle().ItemSpacing.x );
-        bool changed = ImGui::InputTextWithHint( "##api", "http://localhost:8080", m_apiInput, InputBufferSize );
+        bool changed = ImGui::InputTextWithHint( "##api", "http://localhost:9931", m_apiInput, InputBufferSize );
         bool commit = ImGui::IsItemDeactivatedAfterEdit();
         ImGui::SameLine();
         if( ImGui::BeginCombo( "##presets", nullptr, ImGuiComboFlags_NoPreview ) )
@@ -208,7 +181,7 @@ void TracyLlm::Draw( WindowConstraints& constraints )
                 const char* address;
             };
             constexpr static std::array presets = {
-                Preset { "Llama.cpp", "http://localhost:8080" },
+                Preset { "Llama.cpp", "http://localhost:9931" },
                 Preset { "LM Studio", "http://localhost:1234" },
             };
             for( auto& preset : presets )
@@ -264,39 +237,6 @@ void TracyLlm::Draw( WindowConstraints& constraints )
             }
         }
 
-        ImGui::AlignTextToFramePadding();
-        TextDisabledUnformatted( ICON_FA_BOOK_BOOKMARK " Embeddings model:" );
-        ImGui::SameLine();
-        if( models.empty() || m_embedIdx < 0 )
-        {
-            ImGui::TextUnformatted( "No models available" );
-        }
-        else
-        {
-            ImGui::SetNextItemWidth( ImGui::GetContentRegionAvail().x );
-            if( ImGui::BeginCombo( "##embedmodel", models[m_embedIdx].name.c_str() ) )
-            {
-                for( size_t i = 0; i < models.size(); ++i )
-                {
-                    const auto& model = models[i];
-                    if( !model.embeddings ) continue;
-                    if( ImGui::Selectable( model.name.c_str(), i == m_embedIdx ) )
-                    {
-                        m_embedIdx = i;
-                        s_config.llmEmbeddingsModel = model.name;
-                        SaveConfig();
-                        m_tools->SelectManualEmbeddings( model.name );
-                    }
-                    if( m_embedIdx == i ) ImGui::SetItemDefaultFocus();
-                    if( !model.quant.empty() )
-                    {
-                        ImGui::SameLine();
-                        ImGui::TextDisabled( "(%s)", model.quant.c_str() );
-                    }
-                }
-                ImGui::EndCombo();
-            }
-        }
         if( responding ) ImGui::EndDisabled();
 
         ImGui::Separator();
@@ -342,41 +282,6 @@ void TracyLlm::Draw( WindowConstraints& constraints )
         if( ImGui::TreeNode( "Advanced" ) )
         {
             if( responding ) ImGui::BeginDisabled();
-            ImGui::AlignTextToFramePadding();
-            if( ImGui::Checkbox( ICON_FA_BOLT_LIGHTNING " Fast model:", &s_config.llmSeparateFastModel ) ) SaveConfig();
-            ImGui::SameLine();
-            if( !s_config.llmSeparateFastModel ) ImGui::BeginDisabled();
-            if( models.empty() || m_fastIdx < 0 )
-            {
-                ImGui::TextUnformatted( "No models available" );
-            }
-            else
-            {
-                ImGui::SetNextItemWidth( ImGui::GetContentRegionAvail().x );
-                if( ImGui::BeginCombo( "##fastmodel", models[m_fastIdx].name.c_str() ) )
-                {
-                    for( size_t i = 0; i < models.size(); ++i )
-                    {
-                        const auto& model = models[i];
-                        if( model.embeddings ) continue;
-                        if( ImGui::Selectable( model.name.c_str(), i == m_fastIdx ) )
-                        {
-                            m_fastIdx = i;
-                            s_config.llmFastModel = model.name;
-                            SaveConfig();
-                        }
-                        if( m_fastIdx == i ) ImGui::SetItemDefaultFocus();
-                        if( !model.quant.empty() )
-                        {
-                            ImGui::SameLine();
-                            ImGui::TextDisabled( "(%s)", model.quant.c_str() );
-                        }
-                    }
-                    ImGui::EndCombo();
-                }
-            }
-            if( !s_config.llmSeparateFastModel ) ImGui::EndDisabled();
-
             ImGui::Checkbox( ICON_FA_TEMPERATURE_HALF " Temperature", &m_setTemperature );
             ImGui::SameLine();
             ImGui::SetNextItemWidth( 40 * scale );
@@ -511,19 +416,6 @@ void TracyLlm::Draw( WindowConstraints& constraints )
         ImGui::PopFont();
         ImGui::End();
         return;
-    }
-
-    if( !manualEmbeddingsState.done || m_embedIdx < 0 || manualEmbeddingsState.model != models[m_embedIdx].name )
-    {
-        if( m_embedIdx < 0 ) ImGui::BeginDisabled();
-        if( ImGui::SmallButton( ICON_FA_BOOK_BOOKMARK " Learn manual" ) )
-        {
-            m_jobsLock.lock();
-            if( m_currentJob ) m_currentJob->stop = true;
-            m_jobsLock.unlock();
-            m_tools->BuildManualEmbeddings( models[m_embedIdx].name, *m_api );
-        }
-        if( m_embedIdx < 0 ) ImGui::EndDisabled();
     }
 
     const auto ctxSize = models[m_modelIdx].contextSize;
@@ -851,12 +743,14 @@ void TracyLlm::WorkerThread()
         case Task::Connect:
         {
             auto callback = m_currentJob->callback;
-            m_busy = true;
+            m_auxIdleCv.wait( lock, [this] { return !m_auxBusy || m_exit.load( std::memory_order_acquire ); } );
+            if( m_exit.load( std::memory_order_acquire ) ) break;
             lock.unlock();
             m_api->Connect( s_config.llmAddress.c_str() );
             callback();
             lock.lock();
             m_busy = false;
+            m_auxCv.notify_all();
             break;
         }
         case Task::SendMessage:
@@ -864,17 +758,6 @@ void TracyLlm::WorkerThread()
             SendMessage();
             lock.lock();
             break;
-        case Task::FastMessage:
-        {
-            auto param = m_currentJob->param2;
-            auto callback = m_currentJob->callback2;
-            lock.unlock();
-            const int modelIdx = s_config.llmSeparateFastModel ? m_fastIdx : m_modelIdx;
-            auto response = m_api->SendMessage( param, modelIdx );
-            callback( response );
-            lock.lock();
-            break;
-        }
         case Task::Tokenize:
         {
             auto param = m_currentJob->param;
@@ -892,11 +775,37 @@ void TracyLlm::WorkerThread()
     }
 };
 
+void TracyLlm::AuxWorkerThread()
+{
+    std::unique_lock lock( m_jobsLock );
+    while( !m_exit.load( std::memory_order_acquire ) )
+    {
+        m_auxCv.wait( lock, [this] { return ( !m_auxJobs.empty() && !m_busy ) || m_exit.load( std::memory_order_acquire ); } );
+        if( m_exit.load( std::memory_order_acquire ) ) break;
+
+        auto job = std::move( m_auxJobs.front() );
+        m_auxJobs.erase( m_auxJobs.begin() );
+        m_auxBusy = true;
+
+        const bool valid = m_modelIdx >= 0 && (size_t)m_modelIdx < m_api->GetModels().size();
+        const std::string model = valid ? m_api->GetModels()[m_modelIdx].name : std::string();
+
+        lock.unlock();
+        if( valid )
+        {
+            auto response = m_api->SendMessage( job->param2, model );
+            job->callback2( std::move( response ) );
+            m_view.RequestRefresh();
+        }
+        lock.lock();
+        m_auxBusy = false;
+        m_auxIdleCv.notify_all();
+    }
+}
+
 void TracyLlm::UpdateModels()
 {
     m_modelIdx = -1;
-    m_fastIdx = -1;
-    m_embedIdx = -1;
 
     auto& models = m_api->GetModels();
     auto it = std::ranges::find_if( models, []( const auto& model ) { return model.name == s_config.llmModel; } );
@@ -914,45 +823,6 @@ void TracyLlm::UpdateModels()
     else
     {
         m_modelIdx = std::distance( models.begin(), it );
-    }
-
-    it = std::ranges::find_if( models, []( const auto& model ) { return model.name == s_config.llmFastModel; } );
-    if( it == models.end() )
-    {
-        for( int i=0; i<models.size(); i++ )
-        {
-            if( !models[i].embeddings )
-            {
-                m_fastIdx = i;
-                break;
-            }
-        }
-    }
-    else
-    {
-        m_fastIdx = std::distance( models.begin(), it );
-    }
-
-    it = std::ranges::find_if( models, []( const auto& model ) { return model.name == s_config.llmEmbeddingsModel; } );
-    if( it == models.end() )
-    {
-        for( int i=0; i<models.size(); i++ )
-        {
-            if( models[i].embeddings )
-            {
-                m_embedIdx = i;
-                break;
-            }
-        }
-    }
-    else
-    {
-        m_embedIdx = std::distance( models.begin(), it );
-    }
-
-    if( m_embedIdx >= 0 )
-    {
-        m_tools->SelectManualEmbeddings( models[m_embedIdx].name );
     }
 }
 
@@ -1107,6 +977,7 @@ void TracyLlm::UpdateSystemPrompt()
 // requires m_jobsLock
 void TracyLlm::QueueConnect()
 {
+    m_busy = true;
     m_jobs.emplace_back( std::make_shared<WorkItem>( WorkItem {
         .task = Task::Connect,
         .callback = [this] { UpdateModels(); }
@@ -1140,14 +1011,12 @@ bool TracyLlm::QueueFastMessageLocking( const nlohmann::json& req, std::function
 // requires m_jobsLock
 bool TracyLlm::QueueFastMessage( const nlohmann::json& req, std::function<void(nlohmann::json)> callback )
 {
-    const int modelIdx = s_config.llmSeparateFastModel ? m_fastIdx : m_modelIdx;
-    if( !m_api->IsConnected() || modelIdx < 0 ) return false;
-    m_jobs.emplace_back( std::make_shared<WorkItem>( WorkItem {
-        .task = Task::FastMessage,
+    if( !m_api->IsConnected() || m_modelIdx < 0 ) return false;
+    m_auxJobs.emplace_back( std::make_shared<WorkItem>( WorkItem {
         .callback2 = std::move( callback ),
         .param2 = req
     } ) );
-    m_cv.notify_all();
+    m_auxCv.notify_all();
     return true;
 }
 
@@ -1503,7 +1372,7 @@ bool TracyLlm::OnResponse( const nlohmann::json& json )
                 std::string result;
                 try
                 {
-                    result = m_tools->HandleToolCalls( name, nlohmann::json::parse( arguments ), *m_api, m_api->GetModels()[m_modelIdx].contextSize, m_embedIdx >= 0 );
+                    result = m_tools->HandleToolCalls( name, nlohmann::json::parse( arguments ), m_api->GetModels()[m_modelIdx].contextSize );
                 }
                 catch( const nlohmann::json::exception& e )
                 {

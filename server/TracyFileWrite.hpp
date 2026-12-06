@@ -54,7 +54,7 @@ public:
             break;
         case FileCompression::Extreme:
             m_streamHC = LZ4_createStreamHC();
-            LZ4_resetStreamHC( m_streamHC, LZ4HC_CLEVEL_MAX );
+            LZ4_resetStreamHC_fast( m_streamHC, LZ4HC_CLEVEL_MAX );
             break;
         case FileCompression::Zstd:
             m_streamZstd = ZSTD_createCStream();
@@ -146,8 +146,7 @@ public:
 
     ~FileWrite()
     {
-        Finish();
-        fclose( m_file );
+        Close();
     }
 
     void Finish()
@@ -163,6 +162,14 @@ public:
         for( auto& v : m_streams ) v->thread.join();
         fflush( m_file );
         m_streams.clear();
+    }
+
+    void Close()
+    {
+        if( m_file == nullptr ) return;
+        Finish();
+        fclose( m_file );
+        m_file = nullptr;
     }
 
     tracy_force_inline void Write( const void* ptr, size_t size )
